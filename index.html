@@ -1,0 +1,385 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Calendar, 
+  CloudSun, 
+  Bug, 
+  BookOpen, 
+  Plus, 
+  Camera, 
+  AlertCircle, 
+  ChevronLeft, 
+  ChevronRight,
+  Droplets,
+  Sprout,
+  X,
+  Check,
+  Zap,
+  Leaf,
+  Image as ImageIcon
+} from 'lucide-react';
+
+// --- Constants & Config ---
+const apiKey = ""; // Runtime provides this
+const MODEL_NAME = "gemini-2.5-flash-preview-09-2025";
+
+const App = () => {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [blogPosts, setBlogPosts] = useState([
+    { id: 1, title: 'トマトの苗を植えました', content: '今日はいい天気だったので、ミニトマトのアイコを3苗植え付けました。', date: '2023-10-25', tags: ['トマト'] },
+    { id: 2, title: '初収穫！', content: 'キュウリが一本採れました。形は悪いけど味は最高。', date: '2023-10-27', tags: ['キュウリ'] }
+  ]);
+  
+  // Tasks with Custom Icons
+  const [tasks, setTasks] = useState([
+    { id: 1, date: '2023-10-25', task: '水やり', completed: true, iconType: 'droplets', customIcon: null },
+    { id: 2, date: '2023-10-26', task: '追肥（ナス）', completed: false, iconType: 'zap', customIcon: null }
+  ]);
+
+  // Modal State
+  const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
+  const [newTaskName, setNewTaskName] = useState('');
+  const [selectedIconType, setSelectedIconType] = useState('sprout');
+  const [customIconData, setCustomIconData] = useState(null);
+
+  // Diagnosis State
+  const [diagnosisResult, setDiagnosisResult] = useState(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const fileInputRef = useRef(null);
+  const taskIconInputRef = useRef(null);
+
+  // --- Functions ---
+
+  const handleAddTask = () => {
+    if (!newTaskName.trim()) return;
+    const newTask = {
+      id: Date.now(),
+      date: new Date().toISOString().split('T')[0],
+      task: newTaskName,
+      completed: false,
+      iconType: selectedIconType,
+      customIcon: selectedIconType === 'custom' ? customIconData : null
+    };
+    setTasks([newTask, ...tasks]);
+    setNewTaskName('');
+    setSelectedIconType('sprout');
+    setCustomIconData(null);
+    setIsTaskModalOpen(false);
+  };
+
+  const toggleTask = (id) => {
+    setTasks(tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
+  };
+
+  const handleCustomIconUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setCustomIconData(reader.result);
+        setSelectedIconType('custom');
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleDiagnosis = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setIsAnalyzing(true);
+    setDiagnosisResult(null);
+
+    try {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onloadend = async () => {
+        const base64Data = reader.result.split(',')[1];
+        const prompt = "あなたはベテランの家庭菜園アドバイザーです。この植物の画像を見て、考えられる病気や害虫を特定し、その対策を簡潔に日本語で教えてください。出力は、1.診断結果、2.原因、3.対策、の形式でお願いします。";
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: "image/png", data: base64Data } }] }]
+          })
+        });
+        const result = await response.json();
+        const text = result.candidates?.[0]?.content?.parts?.[0]?.text || "診断できませんでした。";
+        setDiagnosisResult(text);
+        setIsAnalyzing(false);
+      };
+    } catch (error) {
+      setDiagnosisResult("エラーが発生しました。");
+      setIsAnalyzing(false);
+    }
+  };
+
+  // --- Components ---
+
+  const TaskIconRenderer = ({ task }) => {
+    if (task.customIcon) {
+      return <img src={task.customIcon} alt="" className="w-8 h-8 rounded-full object-cover border border-gray-200" />;
+    }
+    const iconSize = 20;
+    const colors = "text-green-600";
+    switch (task.iconType) {
+      case 'droplets': return <Droplets size={iconSize} className="text-blue-500" />;
+      case 'zap': return <Zap size={iconSize} className="text-yellow-500" />;
+      case 'leaf': return <Leaf size={iconSize} className="text-green-500" />;
+      default: return <Sprout size={iconSize} className="text-green-600" />;
+    }
+  };
+
+  const TabButton = ({ id, icon: Icon, label }) => (
+    <button 
+      onClick={() => setActiveTab(id)}
+      className={`flex flex-col items-center justify-center w-full py-2 text-xs transition-colors ${
+        activeTab === id ? 'text-green-600' : 'text-gray-400 hover:text-green-500'
+      }`}
+    >
+      <Icon size={24} className="mb-1" />
+      <span>{label}</span>
+    </button>
+  );
+
+  return (
+    <div className="flex flex-col h-screen bg-gray-50 text-gray-800 font-sans max-w-md mx-auto shadow-2xl relative overflow-hidden">
+      {/* Header */}
+      <header className="bg-green-600 text-white p-4 shadow-md flex justify-between items-center z-10">
+        <h1 className="text-xl font-bold flex items-center gap-2">
+          <Sprout /> GrowNote
+        </h1>
+        <div className="text-xs bg-green-700 px-2 py-1 rounded">
+          {new Date().toLocaleDateString('ja-JP')}
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <main className="flex-1 overflow-y-auto p-4 pb-24">
+        
+        {/* Dashboard Tab */}
+        {activeTab === 'dashboard' && (
+          <div className="space-y-4">
+            <section className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
+              <h2 className="text-lg font-bold mb-3 flex items-center gap-2">
+                <CloudSun className="text-blue-400" /> 今日の天気
+              </h2>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-3xl font-bold">22°C</p>
+                  <p className="text-sm text-gray-500">晴れ時々曇り</p>
+                </div>
+                <div className="text-right text-xs text-gray-400">
+                  <p>降水確率: 10%</p>
+                  <p>湿度: 45%</p>
+                </div>
+              </div>
+            </section>
+
+            <section className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100">
+              <div className="flex justify-between items-center mb-3">
+                <h2 className="text-lg font-bold flex items-center gap-2 text-orange-500">
+                  <AlertCircle size={20} /> 今日のToDo
+                </h2>
+                <button 
+                  onClick={() => setIsTaskModalOpen(true)}
+                  className="p-1 bg-orange-100 text-orange-600 rounded-full hover:bg-orange-200 transition-colors"
+                >
+                  <Plus size={20} />
+                </button>
+              </div>
+              <div className="space-y-3">
+                {tasks.length === 0 && <p className="text-center text-gray-400 py-4 text-sm">タスクはありません</p>}
+                {tasks.map(t => (
+                  <div key={t.id} className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl transition-all">
+                    <button 
+                      onClick={() => toggleTask(t.id)}
+                      className={`w-6 h-6 rounded-md flex items-center justify-center border-2 transition-colors ${
+                        t.completed ? 'bg-green-500 border-green-500 text-white' : 'border-gray-300'
+                      }`}
+                    >
+                      {t.completed && <Check size={16} strokeWidth={3} />}
+                    </button>
+                    <div className="flex-1 flex items-center gap-3">
+                      <div className="w-8 h-8 flex items-center justify-center rounded-lg bg-white shadow-sm overflow-hidden">
+                        <TaskIconRenderer task={t} />
+                      </div>
+                      <span className={`text-sm font-medium ${t.completed ? 'line-through text-gray-400' : 'text-gray-700'}`}>
+                        {t.task}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* Calendar Tab */}
+        {activeTab === 'calendar' && (
+          <div className="space-y-4">
+            <div className="bg-white p-4 rounded-2xl shadow-sm">
+              <div className="flex justify-between items-center mb-4">
+                <button className="p-1 hover:bg-gray-100 rounded-full"><ChevronLeft size={20}/></button>
+                <h2 className="font-bold">2024年 4月</h2>
+                <button className="p-1 hover:bg-gray-100 rounded-full"><ChevronRight size={20}/></button>
+              </div>
+              <div className="grid grid-cols-7 gap-1 text-center text-xs mb-2">
+                {['日','月','火','水','木','金','土'].map(d => <div key={d} className="text-gray-400 font-bold">{d}</div>)}
+              </div>
+              <div className="grid grid-cols-7 gap-1">
+                {[...Array(30)].map((_, i) => {
+                  const day = i + 1;
+                  const isToday = day === 22;
+                  return (
+                    <div key={i} className={`aspect-square flex items-center justify-center rounded-lg cursor-pointer text-sm font-medium transition-colors ${isToday ? 'bg-green-600 text-white shadow-md' : 'hover:bg-green-50'}`}>
+                      {day}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Checker Tab */}
+        {activeTab === 'checker' && (
+          <div className="space-y-4">
+            <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 text-center">
+              <div className="w-20 h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4">
+                <Bug size={40} />
+              </div>
+              <h2 className="text-lg font-bold mb-2">病害虫チェッカー</h2>
+              <p className="text-sm text-gray-500 mb-6">AIが写真を診断して対策を教えます。</p>
+              <input type="file" accept="image/*" className="hidden" ref={fileInputRef} onChange={handleDiagnosis} />
+              <button 
+                onClick={() => fileInputRef.current.click()}
+                disabled={isAnalyzing}
+                className="w-full bg-green-600 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-green-700 transition-colors disabled:bg-gray-400 shadow-lg"
+              >
+                <Camera size={20} /> {isAnalyzing ? '分析中...' : '写真を撮影 / 選択'}
+              </button>
+            </div>
+            {diagnosisResult && (
+              <div className="bg-white p-4 rounded-2xl shadow-sm border border-green-200 animate-in fade-in">
+                <h3 className="font-bold text-green-800 flex items-center gap-2 mb-2"><AlertCircle size={18} /> 診断結果</h3>
+                <div className="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">{diagnosisResult}</div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Blog Tab */}
+        {activeTab === 'blog' && (
+          <div className="space-y-4">
+            <div className="flex justify-between items-center">
+              <h2 className="text-lg font-bold">栽培ブログ</h2>
+              <button className="bg-green-600 text-white px-3 py-1 rounded-full text-sm flex items-center gap-1 shadow-sm">
+                <Plus size={16} /> 新規
+              </button>
+            </div>
+            {blogPosts.map(post => (
+              <article key={post.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                <div className="h-32 bg-gray-100 flex items-center justify-center text-gray-300">
+                  <ImageIcon size={48} />
+                </div>
+                <div className="p-4">
+                  <div className="flex gap-2 mb-2">
+                    {post.tags.map(tag => <span key={tag} className="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">#{tag}</span>)}
+                  </div>
+                  <h3 className="font-bold mb-1">{post.title}</h3>
+                  <p className="text-xs text-gray-400 mb-2">{post.date}</p>
+                  <p className="text-sm text-gray-600 line-clamp-2">{post.content}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+      </main>
+
+      {/* Task Creation Modal */}
+      {isTaskModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-white w-full max-w-md rounded-t-3xl p-6 shadow-2xl animate-in slide-in-from-bottom-full duration-300">
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-xl font-bold">タスクを追加</h3>
+              <button onClick={() => setIsTaskModalOpen(false)} className="text-gray-400 p-1"><X size={24} /></button>
+            </div>
+            
+            <div className="space-y-6">
+              <div>
+                <label className="text-sm font-bold text-gray-500 mb-2 block">タスク名</label>
+                <input 
+                  type="text" 
+                  value={newTaskName}
+                  onChange={(e) => setNewTaskName(e.target.value)}
+                  placeholder="例: トマトに水をあげる"
+                  className="w-full bg-gray-100 border-none rounded-xl p-4 focus:ring-2 focus:ring-green-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-sm font-bold text-gray-500 mb-3 block">アイコンを選択</label>
+                <div className="flex flex-wrap gap-4">
+                  {[
+                    { id: 'sprout', icon: Sprout, color: 'text-green-600' },
+                    { id: 'droplets', icon: Droplets, color: 'text-blue-500' },
+                    { id: 'zap', icon: Zap, color: 'text-yellow-500' },
+                    { id: 'leaf', icon: Leaf, color: 'text-green-500' },
+                  ].map((item) => (
+                    <button 
+                      key={item.id}
+                      onClick={() => setSelectedIconType(item.id)}
+                      className={`w-12 h-12 rounded-xl flex items-center justify-center transition-all ${
+                        selectedIconType === item.id ? 'bg-green-600 text-white shadow-lg' : 'bg-gray-100 text-gray-400'
+                      }`}
+                    >
+                      <item.icon size={24} />
+                    </button>
+                  ))}
+                  
+                  {/* Custom Image Icon Trigger */}
+                  <input 
+                    type="file" 
+                    accept="image/*" 
+                    className="hidden" 
+                    ref={taskIconInputRef}
+                    onChange={handleCustomIconUpload}
+                  />
+                  <button 
+                    onClick={() => taskIconInputRef.current.click()}
+                    className={`w-12 h-12 rounded-xl flex items-center justify-center border-2 border-dashed overflow-hidden transition-all ${
+                      selectedIconType === 'custom' ? 'border-green-600 bg-green-50' : 'border-gray-200 bg-gray-50 text-gray-400'
+                    }`}
+                  >
+                    {customIconData ? (
+                      <img src={customIconData} alt="Custom" className="w-full h-full object-cover" />
+                    ) : (
+                      <ImageIcon size={20} />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <button 
+                onClick={handleAddTask}
+                className="w-full bg-green-600 text-white py-4 rounded-2xl font-bold text-lg shadow-lg hover:bg-green-700 transition-colors"
+              >
+                追加する
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Navigation Bar */}
+      <nav className="absolute bottom-0 left-0 right-0 bg-white/80 backdrop-blur-md border-t border-gray-200 flex justify-around px-2 py-2 shadow-2xl z-10">
+        <TabButton id="dashboard" icon={CloudSun} label="ホーム" />
+        <TabButton id="calendar" icon={Calendar} label="カレンダー" />
+        <TabButton id="checker" icon={Bug} label="診断" />
+        <TabButton id="blog" icon={BookOpen} label="ブログ" />
+      </nav>
+    </div>
+  );
+};
+
+export default App;
